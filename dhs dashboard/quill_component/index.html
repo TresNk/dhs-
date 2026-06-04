@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .editor-wrapper {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      background-color: white;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      background-color: #f3f4f6;
+      border-bottom: 1px solid #ccc;
+      padding: 6px;
+      gap: 4px;
+      border-top-left-radius: 4px;
+      border-top-right-radius: 4px;
+    }
+
+    .toolbar button,
+    .toolbar select {
+      background-color: white;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 24px;
+      color: #374151;
+    }
+
+    .toolbar button:hover,
+    .toolbar select:hover {
+      background-color: #e5e7eb;
+    }
+
+    .editor-content {
+      padding: 12px;
+      min-height: 180px;
+      max-height: 250px;
+      overflow-y: auto;
+      outline: none;
+      font-size: 14px;
+      line-height: 1.5;
+      background-color: white;
+      color: #111827;
+    }
+
+    .editor-content p {
+      margin-top: 0;
+      margin-bottom: 8px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="editor-wrapper">
+    <div class="toolbar">
+      <select onchange="format('formatBlock', this.value); this.selectedIndex=0;">
+        <option value="" selected disabled>Style</option>
+        <option value="p">Paragraph</option>
+        <option value="h1">Heading 1</option>
+        <option value="h2">Heading 2</option>
+        <option value="h3">Heading 3</option>
+        <option value="pre">Code Block</option>
+      </select>
+
+      <button onclick="format('bold')" title="Bold"><b>B</b></button>
+      <button onclick="format('italic')" title="Italic"><i>I</i></button>
+      <button onclick="format('underline')" title="Underline"><u>U</u></button>
+      <button onclick="format('strikeThrough')" title="Strikethrough"><s>S</s></button>
+
+      <button onclick="format('insertUnorderedList')" title="Bullet List">&#8226; List</button>
+      <button onclick="format('insertOrderedList')" title="Numbered List">1. List</button>
+
+      <select onchange="format('foreColor', this.value); this.selectedIndex=0;" title="Text Color">
+        <option value="" selected disabled>Color</option>
+        <option value="#000000">Black</option>
+        <option value="#2563eb">Blue</option>
+        <option value="#dc2626">Red</option>
+        <option value="#16a34a">Green</option>
+        <option value="#d97706">Orange</option>
+      </select>
+
+      <button onclick="format('justifyLeft')" title="Align Left">Align L</button>
+      <button onclick="format('justifyCenter')" title="Align Center">Align C</button>
+      <button onclick="format('justifyRight')" title="Align Right">Align R</button>
+
+      <button onclick="format('removeFormat')" title="Clear Formatting">Clear</button>
+    </div>
+    <div id="editor" class="editor-content" contenteditable="true"></div>
+  </div>
+
+  <script>
+    function sendValue(value) {
+      window.parent.postMessage({
+        isStreamlitMessage: true,
+        type: "streamlit:setComponentValue",
+        value: value
+      }, "*");
+    }
+
+    function setFrameHeight(height) {
+      window.parent.postMessage({
+        isStreamlitMessage: true,
+        type: "streamlit:setFrameHeight",
+        height: height
+      }, "*");
+    }
+
+    function format(command, value = null) {
+      document.execCommand(command, false, value);
+      document.getElementById('editor').focus();
+      triggerChange();
+    }
+
+    var editor = document.getElementById('editor');
+    var isInitialized = false;
+
+    function triggerChange() {
+      sendValue(editor.innerHTML);
+    }
+
+    setFrameHeight(280);
+
+    window.addEventListener("message", function (event) {
+      if (event.data.type === "streamlit:render") {
+        var args = event.data.args;
+        var defaultValue = args.default || "";
+
+        if (!isInitialized) {
+          editor.innerHTML = defaultValue;
+          isInitialized = true;
+        }
+      }
+    });
+
+    editor.addEventListener('input', triggerChange);
+    editor.addEventListener('blur', triggerChange);
+
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:componentReady",
+      apiVersion: 1
+    }, "*");
+  </script>
+</body>
+
+</html>
