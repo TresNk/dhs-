@@ -169,57 +169,17 @@ def markdown_to_html(text):
     return html
 
 def rich_text_editor(key, default_value=""):
-    """Render a native Streamlit text editor supporting Markdown and HTML formatting."""
-    # Ensure default_value is a string and not None
+    """Render a rich text editor using streamlit-quill if available, else plain textarea."""
     if default_value is None:
         default_value = ""
-        
-    # State synchronization to prevent streamlit stale widget values
-    last_val_key = f"last_val_{key}"
-    if last_val_key not in st.session_state or st.session_state[last_val_key] != default_value:
-        st.session_state[key] = default_value
-        st.session_state[last_val_key] = default_value
-        
-    # 1. Render toolbar buttons
-    c_bold, c_italic, c_head, c_list, c_clear = st.columns([1, 1, 1.2, 1.4, 1.4])
-    with c_bold:
-        if st.button("𝗕 Bold", key=f"b_{key}", use_container_width=True, help="Insert bold text"):
-            st.session_state[key] = st.session_state.get(key, "") + " **bold text** "
-            st.rerun()
-    with c_italic:
-        if st.button("𝘐 Italic", key=f"i_{key}", use_container_width=True, help="Insert italic text"):
-            st.session_state[key] = st.session_state.get(key, "") + " *italic text* "
-            st.rerun()
-    with c_head:
-        if st.button("𝗛 Heading", key=f"h_{key}", use_container_width=True, help="Insert heading"):
-            st.session_state[key] = st.session_state.get(key, "") + "\n## Heading\n"
-            st.rerun()
-    with c_list:
-        if st.button("𝗟 Bullet List", key=f"l_{key}", use_container_width=True, help="Insert list item"):
-            st.session_state[key] = st.session_state.get(key, "") + "\n- List item\n"
-            st.rerun()
-    with c_clear:
-        if st.button("🗑️ Clear All", key=f"clear_{key}", use_container_width=True, help="Clear text content"):
-            st.session_state[key] = ""
-            st.rerun()
 
-    # 2. Standard text area pulling from session state
-    val = st.text_area(
-        label="Edit Notes:",
-        key=key,
-        height=140,
-        placeholder="Write interpretation here... use the formatting buttons above to edit."
-    )
-    
-    # 3. Live rendered preview of the formatting
-    current_text = st.session_state.get(key, "")
-    if current_text.strip():
-        html_preview = markdown_to_html(current_text)
-        st.markdown('<div style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">Live Preview</div>', unsafe_allow_html=True)
-        st.markdown(f'<div style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; background-color: #f8fafc; font-size: 14px; color: #1e293b; min-height: 50px;">{html_preview}</div>', unsafe_allow_html=True)
-        st.write("") # spacing
-        
-    return val if val is not None else default_value
+    try:
+        from streamlit_quill import st_quill
+        result = st_quill(value=default_value, html=True, key=key)
+        return result if result is not None else default_value
+    except ImportError:
+        val = st.text_area("Edit Notes:", value=default_value, key=key, height=160)
+        return val if val is not None else default_value
 
 def load_notes_library():
     lib_file = REPORTS_DIR / "indicator_notes_library.json"
@@ -700,22 +660,25 @@ def create_report_chart(df, indicator_name, struct, selected_location):
     if df.empty:
         return None
         
-    # Check if selected_location is a province
     from dhs_core import PROVINCE_MAP
-    is_province = selected_location and selected_location in PROVINCE_MAP.values()
-    
+    provinces = list(PROVINCE_MAP.values())
     rwanda_row = df[df['Location'] == "Rwanda"]
-    
+
     # Filter Data based on Scope
     if not selected_location or selected_location == "All Rwanda":
         plot_df = df[df['Type'] == 'Province'].copy()
+    elif selected_location in provinces:
+        # Districts of this province + the province itself
+        districts_in_province = df[(df['Type'] == 'District') & (df['Parent'] == selected_location)].copy()
+        province_row = df[df['Location'] == selected_location].copy()
+        plot_df = pd.concat([districts_in_province, province_row], ignore_index=True)
     else:
-        if is_province:
-            plot_df = df[df['Parent'] == selected_location].copy()
-        else:
-            # Selected location is a district, show ONLY that district directly
-            plot_df = df[df['Location'] == selected_location].copy()
-                
+        # Specific district: show district + its parent province
+        district_row = df[df['Location'] == selected_location].copy()
+        province_name = district_row['Parent'].values[0] if not district_row.empty and 'Parent' in district_row.columns else None
+        province_row = df[df['Location'] == province_name].copy() if province_name else pd.DataFrame()
+        plot_df = pd.concat([district_row, province_row], ignore_index=True)
+
     # Always add National Average for context
     plot_df = pd.concat([plot_df, rwanda_row], ignore_index=True)
     
@@ -789,16 +752,27 @@ def generate_data_table_html(df, struct, selected_location=None):
         return "<p>No data available</p>"
         
     from dhs_core import PROVINCE_MAP
-    is_province = selected_location and selected_location in PROVINCE_MAP.values()
-    
+    provinces = list(PROVINCE_MAP.values())
+
     # Filter Data based on Selected Location
-    if is_province:
-        show_df = df[(df['Parent'] == selected_location) | (df['Location'] == 'Rwanda')].copy()
-    elif selected_location and selected_location != "All Rwanda":
-        show_df = df[(df['Location'] == selected_location) | (df['Location'] == 'Rwanda')].copy()
-    else:
-        # For All Rwanda / National, show provinces plus Rwanda national average
+    if not selected_location or selected_location == "All Rwanda":
         show_df = df[(df['Type'] == 'Province') | (df['Location'] == 'Rwanda')].copy()
+    elif selected_location in provinces:
+        # Districts of this province + the province itself + Rwanda
+        show_df = df[
+            ((df['Type'] == 'District') & (df['Parent'] == selected_location)) |
+            (df['Location'] == selected_location) |
+            (df['Location'] == 'Rwanda')
+        ].copy()
+    else:
+        # Specific district: show district + its parent province + Rwanda
+        district_row = df[df['Location'] == selected_location].copy()
+        province_name = district_row['Parent'].values[0] if not district_row.empty and 'Parent' in district_row.columns else None
+        show_df = df[
+            (df['Location'] == selected_location) |
+            (df['Location'] == (province_name or '')) |
+            (df['Location'] == 'Rwanda')
+        ].copy()
     
     fmt = struct.get("format", "percentage")
     import pandas as pd
@@ -1856,7 +1830,7 @@ def render_report_generation_ui():
                             default_value=notes_value
                         )
                         
-                        if new_notes != item.get("interpretation"):
+                        if new_notes and new_notes != item.get("interpretation"):
                             st.session_state.report_draft[i]["interpretation"] = new_notes
                             save_draft(st.session_state.report_draft)
                             
@@ -1883,13 +1857,23 @@ def render_report_generation_ui():
                             # 3. Table directly inside card
                             st.markdown("**Data Table:**")
                             from dhs_core import PROVINCE_MAP
-                            is_province = location and location in PROVINCE_MAP.values()
-                            if is_province:
-                                table_df = df[(df['Parent'] == location) | (df['Location'] == 'Rwanda')].copy()
-                            elif location and location != "All Rwanda":
-                                table_df = df[(df['Location'] == location) | (df['Location'] == 'Rwanda')].copy()
+                            provinces = list(PROVINCE_MAP.values())
+                            if not location or location == "All Rwanda":
+                                table_df = df[(df['Type'] == 'Province') | (df['Location'] == 'Rwanda')].copy()
+                            elif location in provinces:
+                                table_df = df[
+                                    ((df['Type'] == 'District') & (df['Parent'] == location)) |
+                                    (df['Location'] == location) |
+                                    (df['Location'] == 'Rwanda')
+                                ].copy()
                             else:
-                                table_df = df.copy()
+                                dist_row = df[df['Location'] == location]
+                                prov_name = dist_row['Parent'].values[0] if not dist_row.empty and 'Parent' in dist_row.columns else None
+                                table_df = df[
+                                    (df['Location'] == location) |
+                                    (df['Location'] == (prov_name or '')) |
+                                    (df['Location'] == 'Rwanda')
+                                ].copy()
                                 
                             # Pivot & sort logic for clean UI presentation
                             if 'Category' in table_df.columns and table_df['Category'].nunique() > 1:

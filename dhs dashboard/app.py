@@ -482,7 +482,13 @@ def render_dashboard():
         # Show chapter info
         st.info(f"Selected: **{name}** from **{chapter}**")
         
-        with c3: scope = st.selectbox("Filter By", ["All Rwanda", "Kigali City", "South", "West", "North", "East"])
+        with c3: scope = st.selectbox("Filter By", ["All Rwanda", "Kigali City", "South", "West", "North", "East"] + sorted([
+            "Nyarugenge", "Gasabo", "Kicukiro",
+            "Nyanza", "Gisagara", "Nyaruguru", "Huye", "Ruhango", "Nyamagabe", "Kamonyi", "Muhanga",
+            "Karongi", "Rutsiro", "Rubavu", "Nyabihu", "Ngororero", "Rusizi", "Nyamasheke",
+            "Rulindo", "Gakenke", "Musanze", "Burera", "Gicumbi",
+            "Rwamagana", "Nyagatare", "Gatsibo", "Kayonza", "Kirehe", "Ngoma", "Bugesera"
+        ]))
         with c4: group = st.selectbox("Disaggregate By", ["None", "Wealth Quintile", "Education Level"])
     else:
         # Normal chapter-based browsing
@@ -493,7 +499,13 @@ def render_dashboard():
             all_indicators = list(INDICATORS[chapter].keys())
             name = st.selectbox("Indicator", all_indicators)
         
-        with c3: scope = st.selectbox("Filter By", ["All Rwanda", "Kigali City", "South", "West", "North", "East"])
+        with c3: scope = st.selectbox("Filter By", ["All Rwanda", "Kigali City", "South", "West", "North", "East"] + sorted([
+            "Nyarugenge", "Gasabo", "Kicukiro",
+            "Nyanza", "Gisagara", "Nyaruguru", "Huye", "Ruhango", "Nyamagabe", "Kamonyi", "Muhanga",
+            "Karongi", "Rutsiro", "Rubavu", "Nyabihu", "Ngororero", "Rusizi", "Nyamasheke",
+            "Rulindo", "Gakenke", "Musanze", "Burera", "Gicumbi",
+            "Rwamagana", "Nyagatare", "Gatsibo", "Kayonza", "Kirehe", "Ngoma", "Bugesera"
+        ]))
         with c4: group = st.selectbox("Disaggregate By", ["None", "Wealth Quintile", "Education Level"])
     
     # Recent views in a separate row
@@ -557,19 +569,25 @@ def render_dashboard():
             st.markdown(f'<div class="metric-card"><div class="metric-title">{name}</div><div class="metric-value">{val:.1f}%<span class="trend-badge">High Confidence</span></div><div style="color:#666; margin-top:15px;">National Average / Mean.</div></div>', unsafe_allow_html=True)
             
             # Filter Data based on Scope
+            provinces = ["Kigali City", "South", "West", "North", "East"]
             if scope == "All Rwanda":
                 plot_df = df[df['Type'] == 'Province'].copy()
                 title = "Comparison by Province"
-            else:
-                if 'Parent' in df.columns:
-                    plot_df = df[df['Parent'] == scope].copy()
-                else:
-                    # Fallback logic for when Parent is missing (should contain it now)
-                    plot_df = df[df['Type'] == 'District'].copy() # Show all districts if parsing fails
-                
+            elif scope in provinces:
+                # Districts of this province + the province itself
+                districts_in_province = df[(df['Type'] == 'District') & (df['Parent'] == scope)].copy()
+                province_row = df[df['Location'] == scope].copy()
+                plot_df = pd.concat([districts_in_province, province_row], ignore_index=True)
                 title = f"Districts in {scope}"
+            else:
+                # A specific district was selected — show district + its province + Rwanda
+                district_row = df[df['Location'] == scope].copy()
+                province_name = district_row['Parent'].values[0] if not district_row.empty and 'Parent' in district_row.columns else None
+                province_row = df[df['Location'] == province_name].copy() if province_name else pd.DataFrame()
+                plot_df = pd.concat([district_row, province_row], ignore_index=True)
+                title = f"{scope}"
 
-            # Always add National Average for context (Aggregation)
+            # Always add National Average for context
             plot_df = pd.concat([plot_df, rwanda_row], ignore_index=True)
             
             # Visualization
